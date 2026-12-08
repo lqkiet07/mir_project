@@ -76,12 +76,7 @@ class _BundleBranchAdapter(BaseInstrumentPredictor):
         self._branch_thrs = branch_thrs
         self._emit_timeline = emit_timeline
 
-    def predict_wav(
-        self,
-        wav_path: Path,
-        threshold_offset: float = 0.0,
-        use_tta: bool = False,
-    ) -> dict[str, Any]:
+    def _prepare_windows(self, wav_path: Path) -> tuple[np.ndarray, list[float], list[str], np.ndarray]:
         predictor = self._runner.get_predictor()
         sr = int(predictor.crnn_cfg["sr"])
         wav = load_wav_mono(wav_path, target_sr=sr)
@@ -93,23 +88,63 @@ class _BundleBranchAdapter(BaseInstrumentPredictor):
             target_rms=float(predictor.crnn_cfg["rms_target"]),
             max_peak=float(predictor.crnn_cfg["max_peak"]),
         )
-        out = self._runner.run_clips(win_arr, use_tta=use_tta, batch_size=32)
-        base_thrs = predictor.thresholds if self._branch_thrs is None else self._branch_thrs
-        adj_thrs = np.clip(base_thrs + float(threshold_offset), 0.10, 0.90).astype(np.float32)
+        return win_arr, start_times, predictor.classes, predictor.thresholds
 
+    def format_from_shared_output(
+        self,
+        out: dict[str, Any],
+        start_times: list[float],
+        classes: list[str],
+        default_thrs: np.ndarray,
+        threshold_offset: float = 0.0,
+    ) -> dict[str, Any]:
+        """Slice this branch's scores and optional timeline from a shared bundle inference pass."""
+        base_thrs = default_thrs if self._branch_thrs is None else self._branch_thrs
+        adj_thrs = np.clip(base_thrs + float(threshold_offset), 0.10, 0.90).astype(np.float32)
         timeline = (
-            _build_timeline(out["frame_probs"], start_times, predictor.classes, window_s=3.0)
+            _build_timeline(out["frame_probs"], start_times, classes, window_s=3.0)
             if self._emit_timeline
             else []
         )
         return {
             "n_windows": len(start_times),
             "start_times": start_times,
-            "classes": predictor.classes,
+            "classes": classes,
             "probs": out[self._prob_key],
             "thresholds": adj_thrs,
             "frame_timeline": timeline,
         }
+
+    def predict_wav(
+        self,
+        wav_path: Path,
+        threshold_offset: float = 0.0,
+        use_tta: bool = False,
+    ) -> dict[str, Any]:
+        win_arr, start_times, classes, default_thrs = self._prepare_windows(wav_path)
+        out = self._runner.run_clips(win_arr, use_tta=use_tta, batch_size=32)
+        return self.format_from_shared_output(out, start_times, classes, default_thrs, threshold_offset)
+
+
+def predict_shared_pair(
+    adapter_a: BaseInstrumentPredictor,
+    adapter_b: BaseInstrumentPredictor,
+    wav_path: Path,
+    threshold_offset: float = 0.0,
+    use_tta: bool = False,
+) -> tuple[dict[str, Any], dict[str, Any]] | None:
+    """Run one shared inference pass when both branches use the same bundle runner."""
+    if not (
+        isinstance(adapter_a, _BundleBranchAdapter)
+        and isinstance(adapter_b, _BundleBranchAdapter)
+        and adapter_a._runner is adapter_b._runner
+    ):
+        return None
+    win_arr, start_times, classes, default_thrs = adapter_a._prepare_windows(wav_path)
+    out = adapter_a._runner.run_clips(win_arr, use_tta=use_tta, batch_size=32)
+    raw_a = adapter_a.format_from_shared_output(out, start_times, classes, default_thrs, threshold_offset)
+    raw_b = adapter_b.format_from_shared_output(out, start_times, classes, default_thrs, threshold_offset)
+    return raw_a, raw_b
 
 
 def build_kiet_bundle_adapters(bundle_path: Path) -> list[BaseInstrumentPredictor]:

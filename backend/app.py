@@ -6,6 +6,7 @@ import tempfile
 import time
 from typing import Any
 
+import anyio
 from fastapi import FastAPI, File, Form, Header, HTTPException, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
@@ -17,6 +18,7 @@ from .config import MAX_UPLOAD_BYTES, AppSettings, get_settings
 from .explainer import generate_explanation
 from .knowledge import DISPLAY_NAMES_VI, SHORT_NAMES_VI, TRACK_COLORS, load_knowledge_base
 from .models.base import BaseInstrumentPredictor
+from .models.fusion_adapters import predict_shared_pair
 from .models.registry import ModelNotFoundError, ModelRegistry, load_default_registry
 from .schemas import (
     CompareResponse,
@@ -220,7 +222,9 @@ def create_app(
         if file is not None:
             raw_bytes = await _read_upload_bounded(file, MAX_UPLOAD_BYTES)
             try:
-                wav_path = save_upload_to_temp_wav(raw_bytes, file.filename or "", tmp_dir)
+                wav_path = await anyio.to_thread.run_sync(
+                    save_upload_to_temp_wav, raw_bytes, file.filename or "", tmp_dir
+                )
             except AudioInputError as exc:
                 raise HTTPException(status_code=400, detail=str(exc)) from exc
             return wav_path, Path(file.filename or "upload.wav").name, None
@@ -275,13 +279,17 @@ def create_app(
         eff_key = "" if disable_ai else ((x_gemini_key or "").strip() or cfg.gemini_api_key)
         with tempfile.TemporaryDirectory(prefix="mir_app_") as tmp:
             wav_path, src_name, resolved_id = await _resolve_audio_input(file, sample_id, Path(tmp))
-            peaks, duration_s = extract_waveform_peaks(wav_path, num_bars=240)
-            t0 = time.perf_counter()
-            raw = adapter.predict_wav(wav_path, threshold_offset=offset, use_tta=use_tta)
-            latency_ms = int(round((time.perf_counter() - t0) * 1000))
-            return _format_prediction(
-                adapter, raw, kb, peaks, duration_s, src_name, resolved_id, latency_ms, eff_key, cfg.gemini_model
-            )
+
+            def _run_predict_sync() -> PredictionResponse:
+                peaks, duration_s = extract_waveform_peaks(wav_path, num_bars=240)
+                t0 = time.perf_counter()
+                raw = adapter.predict_wav(wav_path, threshold_offset=offset, use_tta=use_tta)
+                latency_ms = int(round((time.perf_counter() - t0) * 1000))
+                return _format_prediction(
+                    adapter, raw, kb, peaks, duration_s, src_name, resolved_id, latency_ms, eff_key, cfg.gemini_model
+                )
+
+            return await anyio.to_thread.run_sync(_run_predict_sync)
 
     @app.post("/api/compare", response_model=CompareResponse)
     async def compare_models(
@@ -305,33 +313,43 @@ def create_app(
         eff_key = "" if disable_ai else ((x_gemini_key or "").strip() or cfg.gemini_api_key)
         with tempfile.TemporaryDirectory(prefix="mir_cmp_") as tmp:
             wav_path, src_name, resolved_id = await _resolve_audio_input(file, sample_id, Path(tmp))
-            peaks, duration_s = extract_waveform_peaks(wav_path, num_bars=240)
 
-            t0 = time.perf_counter()
-            raw_a = adapter_a.predict_wav(wav_path, threshold_offset=offset, use_tta=use_tta)
-            lat_a = int(round((time.perf_counter() - t0) * 1000))
+            def _run_compare_sync() -> CompareResponse:
+                peaks, duration_s = extract_waveform_peaks(wav_path, num_bars=240)
+                t0 = time.perf_counter()
+                shared_pair = predict_shared_pair(
+                    adapter_a, adapter_b, wav_path, threshold_offset=offset, use_tta=use_tta
+                )
+                if shared_pair is not None:
+                    raw_a, raw_b = shared_pair
+                    lat_a = int(round((time.perf_counter() - t0) * 1000))
+                    lat_b = 0
+                else:
+                    raw_a = adapter_a.predict_wav(wav_path, threshold_offset=offset, use_tta=use_tta)
+                    lat_a = int(round((time.perf_counter() - t0) * 1000))
+                    t1 = time.perf_counter()
+                    raw_b = adapter_b.predict_wav(wav_path, threshold_offset=offset, use_tta=use_tta)
+                    lat_b = int(round((time.perf_counter() - t1) * 1000))
 
-            t1 = time.perf_counter()
-            raw_b = adapter_b.predict_wav(wav_path, threshold_offset=offset, use_tta=use_tta)
-            lat_b = int(round((time.perf_counter() - t1) * 1000))
+                res_a = _format_prediction(
+                    adapter_a, raw_a, kb, peaks, duration_s, src_name, resolved_id, lat_a,
+                    eff_key, cfg.gemini_model, include_explanation=True,
+                )
+                res_b = _format_prediction(
+                    adapter_b, raw_b, kb, peaks, duration_s, src_name, resolved_id, lat_b,
+                    None, cfg.gemini_model, include_explanation=False,
+                )
+                return CompareResponse(
+                    source_name=src_name,
+                    sample_id=resolved_id,
+                    duration_s=duration_s,
+                    waveform_peaks=peaks,
+                    result_a=res_a,
+                    result_b=res_b,
+                    explanation=res_a.explanation,
+                )
 
-            res_a = _format_prediction(
-                adapter_a, raw_a, kb, peaks, duration_s, src_name, resolved_id, lat_a,
-                eff_key, cfg.gemini_model, include_explanation=True,
-            )
-            res_b = _format_prediction(
-                adapter_b, raw_b, kb, peaks, duration_s, src_name, resolved_id, lat_b,
-                None, cfg.gemini_model, include_explanation=False,
-            )
-            return CompareResponse(
-                source_name=src_name,
-                sample_id=resolved_id,
-                duration_s=duration_s,
-                waveform_peaks=peaks,
-                result_a=res_a,
-                result_b=res_b,
-                explanation=res_a.explanation,
-            )
+            return await anyio.to_thread.run_sync(_run_compare_sync)
 
     if (dist_dir / "index.html").is_file():
         assets_dir = dist_dir / "assets"

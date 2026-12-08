@@ -151,3 +151,102 @@ def test_explainer_offline_gemini_success_and_secret_safe_fallback(monkeypatch: 
     assert fb_res.mode == "offline_fallback"
     assert secret not in fb_res.summary_text
     assert secret not in fb_res.note
+
+
+def test_predict_offloads_to_thread_without_blocking_health(tmp_path: Path) -> None:
+    import asyncio
+    import time
+    from backend.app import create_app
+
+    class _SlowAdapter(BaseInstrumentPredictor):
+        info = ModelInfo(
+            id="slow_mock",
+            name="Slow Mock",
+            short_label="Slow",
+            architecture="Mock",
+            description="Slow",
+            metrics_badge="0%",
+            supports_timeline=False,
+            is_default=True,
+        )
+
+        def predict_wav(self, wav_path: Path, threshold_offset: float = 0.0, use_tta: bool = False) -> dict:
+            time.sleep(0.35)
+            return {
+                "n_windows": 1,
+                "start_times": [0.0],
+                "classes": [],
+                "probs": np.zeros((1, 0), dtype=np.float32),
+                "thresholds": np.zeros((0,), dtype=np.float32),
+                "frame_timeline": [],
+            }
+
+    reg = ModelRegistry()
+    reg.register(_SlowAdapter())
+    app = create_app(registry=reg, samples_dir=tmp_path)
+    wav_bytes = _make_wav_bytes(tmp_path)
+
+    async def _probe() -> float:
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+            start = time.perf_counter()
+
+            async def _slow_pred():
+                return await client.post(
+                    "/api/predict",
+                    files={"file": ("tone.wav", wav_bytes, "audio/wav")},
+                    data={"model_id": "slow_mock"},
+                )
+
+            async def _fast_health():
+                await asyncio.sleep(0.05)
+                r_h = await client.get("/api/health")
+                return time.perf_counter() - start, r_h.status_code
+
+            pred_res, (health_done_s, h_status) = await asyncio.gather(_slow_pred(), _fast_health())
+            assert h_status == 200
+            assert pred_res.status_code == 200
+            return health_done_s
+
+    assert asyncio.run(_probe()) < 0.25
+
+
+def test_compare_shared_bundle_runs_predict_clips_once(tmp_path: Path) -> None:
+    from backend.models.fusion_adapters import _BundleBranchAdapter, predict_shared_pair
+
+    calls = 0
+
+    class _FakeRunner:
+        def get_predictor(self):
+            return type(
+                "P",
+                (),
+                {
+                    "crnn_cfg": {"sr": 22050, "rms_target": 0.05, "max_peak": 0.99},
+                    "classes": ["piano"],
+                    "thresholds": np.array([0.4], dtype=np.float32),
+                },
+            )()
+
+        def run_clips(self, win_arr, use_tta: bool, batch_size: int = 32) -> dict:
+            nonlocal calls
+            calls += 1
+            return {
+                "probs": np.array([[0.8]], dtype=np.float32),
+                "cnn14_probs": np.array([[0.7]], dtype=np.float32),
+                "frame_probs": np.array([[[0.7]]], dtype=np.float32),
+            }
+
+    runner = _FakeRunner()
+    info_a = ModelInfo(id="a", name="A", short_label="A", architecture="x", description="x", metrics_badge="x", supports_timeline=True)
+    info_b = ModelInfo(id="b", name="B", short_label="B", architecture="x", description="x", metrics_badge="x", supports_timeline=False)
+    ad_a = _BundleBranchAdapter(runner, info_a, "probs", None, emit_timeline=True)
+    ad_b = _BundleBranchAdapter(runner, info_b, "cnn14_probs", np.array([0.35], dtype=np.float32), emit_timeline=False)
+
+    wav_fp = tmp_path / "tone.wav"
+    wav_fp.write_bytes(_make_wav_bytes(tmp_path))
+    pair = predict_shared_pair(ad_a, ad_b, wav_fp, threshold_offset=0.0, use_tta=False)
+    assert pair is not None
+    assert calls == 1
+    assert len(pair[0]["frame_timeline"]) == 1
+    assert len(pair[1]["frame_timeline"]) == 0
