@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { AlertCircle, AudioWaveform, Clock3, Layers, RefreshCw } from "lucide-react";
+import { AlertCircle, AlertTriangle, AudioWaveform, Clock3, Layers, RefreshCw } from "lucide-react";
 import { fetchBootstrapData, runCompare, runPredict } from "./api/client";
 import { ApiKeyModal } from "./components/ApiKeyModal";
 import { AudioInputBar } from "./components/AudioInputBar";
@@ -189,6 +189,17 @@ export function App() {
             <button type="button" className="btn" onClick={() => loadBootstrap()}>
               <RefreshCw size={14} /> Thử kết nối lại
             </button>
+          </div>
+        )}
+
+        {!bootLoading && !bootError && models.length === 0 && (
+          <div className="banner-warn" role="status">
+            <AlertTriangle size={16} style={{ flexShrink: 0 }} />
+            <span>
+              Chưa tìm thấy tệp trọng số mô hình (<code>weights/fusion_mir_12_fp16.pt</code>). Hãy tải tệp trọng số
+              đặt vào thư mục <code>weights/</code> (hoặc khai báo <code>MIR_BUNDLE_PATH</code> trong{" "}
+              <code>.env</code>) rồi khởi động lại ứng dụng.
+            </span>
           </div>
         )}
 

@@ -178,14 +178,19 @@ export function AudioInputBar({
               <select
                 id="model-a-select"
                 className="select-ctrl"
-                value={modelAId}
+                value={models.length === 0 ? "" : modelAId}
+                disabled={models.length === 0}
                 onChange={(e) => onModelAChange(e.target.value)}
               >
-                {models.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.name}
-                  </option>
-                ))}
+                {models.length === 0 ? (
+                  <option value="">Chưa có mô hình (thiếu file trọng số)</option>
+                ) : (
+                  models.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.name}
+                    </option>
+                  ))
+                )}
               </select>
               {selectedModelA?.metrics_badge && (
                 <div style={{ fontSize: 11.5, color: "var(--text-muted)" }}>
@@ -202,14 +207,19 @@ export function AudioInputBar({
                 <select
                   id="model-b-select"
                   className="select-ctrl"
-                  value={modelBId}
+                  value={models.length === 0 ? "" : modelBId}
+                  disabled={models.length === 0}
                   onChange={(e) => onModelBChange(e.target.value)}
                 >
-                  {models.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.name}
-                    </option>
-                  ))}
+                  {models.length === 0 ? (
+                    <option value="">Chưa có mô hình (thiếu file trọng số)</option>
+                  ) : (
+                    models.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.name}
+                      </option>
+                    ))
+                  )}
                 </select>
                 {selectedModelB?.metrics_badge && (
                   <div style={{ fontSize: 11.5, color: "var(--text-muted)" }}>
@@ -264,7 +274,7 @@ export function AudioInputBar({
           <button
             type="button"
             className="btn btn-primary"
-            disabled={isSubmitting || (!selectedSampleId && !uploadedFile)}
+            disabled={isSubmitting || models.length === 0 || (!selectedSampleId && !uploadedFile)}
             onClick={onAnalyze}
           >
             <Play size={15} />

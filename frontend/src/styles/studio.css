@@ -339,7 +339,7 @@
   color: var(--text-secondary);
 }
 
-/* Error / Empty / Skeleton States */
+/* Error / Warning / Empty / Skeleton States */
 .banner-err {
   background: var(--status-err-dim);
   border: 1px solid rgba(244, 63, 94, 0.45);
@@ -351,6 +351,18 @@
   justify-content: space-between;
   gap: 12px;
   flex-wrap: wrap;
+}
+
+.banner-warn {
+  background: var(--accent-amber-dim);
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  color: #fde68a;
+  border-radius: var(--radius-md);
+  padding: 12px 16px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
 }
 
 .empty-state {
