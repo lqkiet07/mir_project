@@ -1,0 +1,14 @@
+{
+  "acoustic_guitar": 0.85,
+  "cello": 0.6,
+  "dan_bau": 0.63,
+  "dan_nhi": 0.81,
+  "dan_tranh": 0.69,
+  "dan_ty_ba": 0.78,
+  "flute": 0.75,
+  "piano": 0.85,
+  "sao_truc": 0.53,
+  "saxophone": 0.64,
+  "trumpet": 0.83,
+  "violin": 0.51
+}

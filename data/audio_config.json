@@ -1,0 +1,29 @@
+{
+  "sr": 22050,
+  "channels": 1,
+  "sampwidth": 2,
+  "duration_s": 3.0,
+  "n_samples": 66150,
+  "rms_target": 0.05,
+  "max_peak": 0.99,
+  "n_fft": 2048,
+  "hop_length": 512,
+  "n_mels": 128,
+  "fmin": 20,
+  "fmax": 11025,
+  "instance_norm": true,
+  "classes": [
+    "acoustic_guitar",
+    "cello",
+    "dan_bau",
+    "dan_nhi",
+    "dan_tranh",
+    "dan_ty_ba",
+    "flute",
+    "piano",
+    "sao_truc",
+    "saxophone",
+    "trumpet",
+    "violin"
+  ]
+}

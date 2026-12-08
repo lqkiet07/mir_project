@@ -1,0 +1,17 @@
+.env
+.env.*
+!.env.example
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+tmp/
+frontend/node_modules/
+weights/*.pt
+weights/*.pth
+weights/*.ckpt
+weights/*.joblib
+weights/*.onnx
+weights/*.bin
+.DS_Store
+Thumbs.db
