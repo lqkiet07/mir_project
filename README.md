@@ -167,6 +167,9 @@ Khi các thành viên train xong mô hình khác (`.pt`, `.joblib`, `.pkl`...):
 ## 9. Kiểm thử & Phát triển giao diện
 
 ```powershell
+# Chạy kiểm tra tổng hợp 1 lệnh (build frontend nếu có node_modules + pytest + quét secret)
+.\check.ps1
+
 # Chạy unit test nhanh (không cần tệp trọng số .pt)
 pytest tests/test_backend_core.py -v
 
