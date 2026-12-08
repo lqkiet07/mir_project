@@ -98,3 +98,39 @@ def test_compare_two_models_on_same_sample() -> None:
     assert len(data["result_a"]["frame_timeline"]) == 9
     assert len(data["result_b"]["frame_timeline"]) == 0
     assert len(data["waveform_peaks"]) == 240
+
+
+def test_oversized_upload_stops_early_with_413_and_security_headers(monkeypatch) -> None:
+    import asyncio
+    from fastapi import HTTPException
+    import backend.app as app_mod
+
+    r_h = CLIENT.get("/api/health")
+    assert r_h.headers.get("x-content-type-options") == "nosniff"
+    assert r_h.headers.get("x-frame-options") == "DENY"
+    assert r_h.headers.get("referrer-policy") == "no-referrer"
+
+    monkeypatch.setattr(app_mod, "MAX_UPLOAD_BYTES", 2048)
+    r_big = CLIENT.post(
+        "/api/predict",
+        files={"file": ("huge.wav", b"0" * 4096, "audio/wav")},
+    )
+    assert r_big.status_code == 413
+    assert r_big.json()["error"]["code"] == "HTTP_413"
+
+    reads = 0
+
+    class _StreamReader:
+        async def read(self, size: int = -1) -> bytes:
+            nonlocal reads
+            reads += 1
+            if reads > 3:
+                raise AssertionError("Stream read continued past MAX_UPLOAD_BYTES")
+            return b"a" * 1024
+
+    try:
+        asyncio.run(app_mod._read_upload_bounded(_StreamReader(), max_bytes=2048, chunk_size=1024))
+        raise AssertionError("Expected HTTPException(413)")
+    except HTTPException as exc:
+        assert exc.status_code == 413
+        assert reads == 3

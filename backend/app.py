@@ -13,7 +13,7 @@ from fastapi.staticfiles import StaticFiles
 import numpy as np
 
 from .audio_io import AudioInputError, extract_waveform_peaks, save_upload_to_temp_wav
-from .config import AppSettings, get_settings
+from .config import MAX_UPLOAD_BYTES, AppSettings, get_settings
 from .explainer import generate_explanation
 from .knowledge import DISPLAY_NAMES_VI, SHORT_NAMES_VI, TRACK_COLORS, load_knowledge_base
 from .models.base import BaseInstrumentPredictor
@@ -143,6 +143,22 @@ def _format_prediction(
     )
 
 
+async def _read_upload_bounded(file: Any, max_bytes: int, chunk_size: int = 1024 * 1024) -> bytes:
+    """Read uploaded audio in chunks so oversized files abort before filling RAM."""
+    chunks: list[bytes] = []
+    total = 0
+    while True:
+        chunk = await file.read(chunk_size)
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > max_bytes:
+            mb = max(1, max_bytes // (1024 * 1024))
+            raise HTTPException(status_code=413, detail=f"Tệp vượt quá giới hạn dung lượng {mb} MB.")
+        chunks.append(chunk)
+    return b"".join(chunks)
+
+
 def create_app(
     registry: ModelRegistry | None = None,
     kb_map: dict[str, InstrumentKnowledge] | None = None,
@@ -158,6 +174,14 @@ def create_app(
     dist_dir = frontend_dist or cfg.frontend_dist
 
     app = FastAPI(title="MIR 12-Instrument Studio API", version="1.0.0")
+
+    @app.middleware("http")
+    async def security_headers_middleware(request: Request, call_next: Any) -> Any:
+        response = await call_next(request)
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("X-Frame-Options", "DENY")
+        response.headers.setdefault("Referrer-Policy", "no-referrer")
+        return response
 
     @app.exception_handler(HTTPException)
     async def http_exc_handler(_req: Request, exc: HTTPException) -> JSONResponse:
@@ -194,7 +218,7 @@ def create_app(
             s_info, s_path = samples[clean_id]
             return s_path, s_info.display_label, clean_id
         if file is not None:
-            raw_bytes = await file.read()
+            raw_bytes = await _read_upload_bounded(file, MAX_UPLOAD_BYTES)
             try:
                 wav_path = save_upload_to_temp_wav(raw_bytes, file.filename or "", tmp_dir)
             except AudioInputError as exc:
