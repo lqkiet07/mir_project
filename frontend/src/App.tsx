@@ -169,11 +169,35 @@ export function App() {
     return objectAudioUrl;
   }, [activePrimary?.sample_id, objectAudioUrl]);
 
+  const handleModeChange = (nextMode: "single" | "compare") => {
+    setMode(nextMode);
+    if (nextMode === "compare" && modelAId === modelBId) {
+      const alt = models.find((m) => m.id !== modelAId);
+      if (alt) setModelBId(alt.id);
+    }
+  };
+
+  const handleModelAChange = (nextId: string) => {
+    if (mode === "compare" && nextId === modelBId && models.length >= 2) {
+      const alt = models.find((m) => m.id !== nextId && m.id === modelAId) ?? models.find((m) => m.id !== nextId);
+      if (alt) setModelBId(alt.id);
+    }
+    setModelAId(nextId);
+  };
+
+  const handleModelBChange = (nextId: string) => {
+    if (mode === "compare" && nextId === modelAId && models.length >= 2) {
+      const alt = models.find((m) => m.id !== nextId && m.id === modelBId) ?? models.find((m) => m.id !== nextId);
+      if (alt) setModelAId(alt.id);
+    }
+    setModelBId(nextId);
+  };
+
   return (
     <div className="studio-shell">
       <StudioHeader
         mode={mode}
-        onModeChange={setMode}
+        onModeChange={handleModeChange}
         hasGeminiKey={Boolean(geminiKey)}
         serverGeminiConfigured={Boolean(health?.gemini_configured) && !disableServerGemini}
         onOpenSettings={() => setSettingsOpen(true)}
@@ -223,8 +247,8 @@ export function App() {
             setSelectedSampleId(null);
             setUploadedFile(f);
           }}
-          onModelAChange={setModelAId}
-          onModelBChange={setModelBId}
+          onModelAChange={handleModelAChange}
+          onModelBChange={handleModelBChange}
           onThresholdOffsetChange={setThresholdOffset}
           onUseTtaChange={setUseTta}
           onAnalyze={() => executeAnalysis()}
@@ -270,8 +294,9 @@ export function App() {
               <button
                 type="button"
                 className="btn"
+                disabled={models.length === 0 || isAnalyzing}
                 onClick={() => {
-                  const id = (samples.find((s) => s.id.startsWith("k3_01")) ?? samples[0])?.id;
+                  const id = selectedSampleId ?? (samples.find((s) => s.id.startsWith("k3_01")) ?? samples[0])?.id;
                   if (id) {
                     setUploadedFile(null);
                     setSelectedSampleId(id);

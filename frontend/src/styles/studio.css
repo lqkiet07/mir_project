@@ -49,14 +49,6 @@
   flex-shrink: 0;
 }
 
-.brand-eyebrow {
-  font-size: 11px;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  color: var(--accent-amber);
-  font-weight: 600;
-}
-
 .brand-title {
   margin: 0;
   font-size: 17px;
@@ -635,17 +627,6 @@
   margin: 0;
 }
 
-.proxy-tag {
-  display: inline-block;
-  font-size: 11px;
-  color: #fde68a;
-  background: var(--accent-amber-dim);
-  border: 1px solid rgba(245, 158, 11, 0.35);
-  border-radius: 4px;
-  padding: 2px 6px;
-  margin-top: 2px;
-}
-
 .dot-indicator {
   width: 8px;
   height: 8px;
@@ -804,6 +785,6 @@
   }
   .btn,
   .chip-btn {
-    min-height: 40px;
+    min-height: 44px;
   }
 }
